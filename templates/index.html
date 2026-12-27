@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SONICDNA // K-Means Audio Vibe & Listener Segmentation (TA-09)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
+  <link rel="stylesheet" href="/static/css/style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- MAIN DASHBOARD CONTENT -->
+    <main class="main-content">
+      <header class="top-header">
+        <div>
+          <div class="eyebrow"><i class="fa-solid fa-wave-square"></i> Tugas Akhir 09 • Unsupervised Machine Learning</div>
+          <h1 class="page-title">SONICDNA — K-Means Audio Vibe & Listener Segmentation</h1>
+          <p class="page-desc">
+            Segmentasi karakteristik akustik multidimensi pada <strong>Spotify Tracks Audio Features Dataset (Kaggle)</strong> menggunakan K-Means++ Clustering, StandardScaler, Elbow &amp; Silhouette Evaluation, serta Reduksi Dimensi PCA 2D.
+          </p>
+        </div>
+        <div class="pill-tag">
+          <i class="fa-brands fa-kaggle" style="color:#38bdf8;"></i>
+          <span>maharshipandya/spotify-tracks-dataset</span>
+        </div>
+      </header>
+
+      <!-- KPI SUMMARY STRIP -->
+      <section class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label"><i class="fa-solid fa-database" style="color:#8b5cf6;"></i> Total Observasi Audio</div>
+          <div class="kpi-value">{{ artifacts.dataset_info.total_rows }}</div>
+          <div class="kpi-sub">{{ artifacts.dataset_info.total_features }} Fitur Akustik • {{ artifacts.dataset_info.total_missing_imputed }} Missing Imputed</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label"><i class="fa-solid fa-layer-group" style="color:#f43f5e;"></i> Optimal Cluster (K)</div>
+          <div class="kpi-value">K = {{ artifacts.elbow.optimal_k }}</div>
+          <div class="kpi-sub">WCSS Inertia: {{ artifacts.elbow.optimal_wcss }}</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label"><i class="fa-solid fa-bullseye" style="color:#38bdf8;"></i> Silhouette Coefficient</div>
+          <div class="kpi-value">{{ artifacts.elbow.optimal_silhouette }}</div>
+          <div class="kpi-sub">Validasi Separasi &amp; Kohesi Klaster</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label"><i class="fa-solid fa-compass-drafting" style="color:#10b981;"></i> PCA 2D Variance</div>
+          <div class="kpi-value">{{ artifacts.pca.total_variance_pct }}%</div>
+          <div class="kpi-sub">PC1 ({{ artifacts.pca.explained_variance_pct[0] }}%) + PC2 ({{ artifacts.pca.explained_variance_pct[1] }}%)</div>
+        </div>
+      </section>
+
+      <!-- TAB 1: OVERVIEW & PCA SCATTER -->
+      <div id="tab-overview" class="tab-panel active">
+        <div class="grid-2">
+          <div class="glass-card">
+            <div class="card-header">
+              <div class="card-title"><i class="fa-solid fa-braille" style="color:#8b5cf6;"></i> Proyeksi PCA 2D (4 Segmen Audio DNA)</div>
+              <span class="pill-tag" style="font-size:0.72rem;">Hover titik untuk detail lagu</span>
+            </div>
+            <div class="chart-wrap-lg">
+              <canvas id="pcaChart"></canvas>
+            </div>
+          </div>
+
+          <div class="glass-card">
+            <div class="card-header">
+              <div class="card-title"><i class="fa-solid fa-chart-line" style="color:#38bdf8;"></i> Elbow Method &amp; Silhouette Score (K=1..10)</div>
+              <span class="pill-tag" style="font-size:0.72rem;">Titik Siku Optimal: K=4</span>
+            </div>
+            <div class="chart-wrap-lg">
+              <canvas id="elbowChart"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <div class="glass-card">
+          <div class="card-header">
+            <div class="card-title"><i class="fa-solid fa-microchip" style="color:#10b981;"></i> Arsitektur Pipeline End-to-End (Sesuai Modul 09)</div>
+          </div>
+          <div class="grid-3">
+            <div class="slider-item">
+              <div style="font-weight:700; color:#c4b5fd; margin-bottom:0.35rem;">1. Data Cleaning &amp; Z-Score Scaling</div>
+              <p style="font-size:0.82rem; color:#94a3b8; line-height:1.55;">
+                Menghapus kolom identitas (<code>track_id</code>, <code>track_name</code>, <code>artists</code>), mengimputasi {{ artifacts.dataset_info.total_missing_imputed }} nilai kosong dengan <strong>Median</strong>, dan menerapkan <strong>StandardScaler</strong> agar fitur <code>tempo</code> (60–185 BPM) setara dengan fitur skala 0–1 dalam perhitungan <em>Euclidean Distance</em>.
+              </p>
+            </div>
+            <div class="slider-item">
+              <div style="font-weight:700; color:#7dd3fc; margin-bottom:0.35rem;">2. K-Means++ &amp; Elbow Validation</div>
+              <p style="font-size:0.82rem; color:#94a3b8; line-height:1.55;">
+                Iterasi $k=1 \dots 10$ dengan seed deterministik <code>301240037</code> menunjukkan penurunan WCSS drastis hingga $k=4$ (2.840,41) sebelum kurva melandai (<em>diminishing returns</em>), diperkuat Silhouette Score sebesar <strong>{{ artifacts.elbow.optimal_silhouette }}</strong>.
+              </p>
+            </div>
+            <div class="slider-item">
+              <div style="font-weight:700; color:#6ee7b7; margin-bottom:0.35rem;">3. Reduksi Dimensi PCA &amp; Profiling</div>
+              <p style="font-size:0.82rem; color:#94a3b8; line-height:1.55;">
+                Mereduksi 9 fitur akustik menjadi 2 komponen ortogonal (PC1 &amp; PC2) dengan retensi variansi <strong>{{ artifacts.pca.total_variance_pct }}%</strong>, menghasilkan 4 persona musik yang terpisah secara jelas untuk strategi kurasi playlist &amp; monetisasi iklan.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 2: CLUSTER PROFILING & SNAKE PLOT -->
+      <div id="tab-profiling" class="tab-panel">
+        <div class="grid-2">
+          <div class="glass-card">
+            <div class="card-header">
+              <div class="card-title"><i class="fa-solid fa-wave-square" style="color:#f43f5e;"></i> Snake Plot Fitur Audio Ternormalisasi</div>
+            </div>
+            <div class="chart-wrap">
+              <canvas id="snakeChart"></canvas>
+            </div>
+          </div>
+
+          <div class="glass-card">
+            <div class="card-header">
+              <div class="card-title"><i class="fa-solid fa-spider" style="color:#a855f7;"></i> Radar Akustik Per Segmen</div>
+            </div>
+            <div class="chart-wrap">
+              <canvas id="radarChart"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <div class="glass-card">
+          <div class="card-header">
+            <div class="card-title"><i class="fa-solid fa-table" style="color:#38bdf8;"></i> Tabel Rata-Rata Fitur (Centroid Profile) Setiap Cluster</div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Cluster</th>
+                  <th>Persona Segmen</th>
+                  <th>Jumlah Lagu</th>
+                  <th>Danceability</th>
+                  <th>Energy</th>
+                  <th>Loudness (dB)</th>
+                  <th>Acousticness</th>
+                  <th>Instrumental</th>
+                  <th>Valence</th>
+                  <th>Tempo (BPM)</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for cid, c in artifacts.clusters.items() %}
+                <tr>
+                  <td><strong style="color:{{ c.color }};">C{{ c.id }}</strong></td>
+                  <td><strong>{{ c.name }}</strong></td>
+                  <td>{{ c.count }} ({{ c.percentage }}%)</td>
+                  <td>{{ c.means.danceability }}</td>
+                  <td>{{ c.means.energy }}</td>
+                  <td>{{ c.means.loudness }}</td>
+                  <td>{{ c.means.acousticness }}</td>
+                  <td>{{ c.means.instrumentalness }}</td>
+                  <td>{{ c.means.valence }}</td>
+                  <td>{{ c.means.tempo }}</td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 3: BUSINESS INSIGHTS & STRATEGY -->
+      <div id="tab-strategy" class="tab-panel">
+        <div class="persona-grid">
+          {% for cid, c in artifacts.clusters.items() %}
+          <div class="persona-card" style="border-top-color: {{ c.color }};">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.6rem;">
+              <span class="persona-badge" style="color:{{ c.color }};">CLUSTER {{ c.id }} • {{ c.badge }}</span>
+              <span style="font-size:0.8rem; font-weight:700; color:#cbd5e1;">{{ c.count }} Tracks ({{ c.percentage }}%)</span>
+            </div>
+            <h3 style="font-size:1.22rem; font-weight:800; margin-bottom:0.45rem;">{{ c.name }}</h3>
+            <p style="font-size:0.84rem; color:#94a3b8; line-height:1.55;">{{ c.desc }}</p>
+
+            <div class="metric-chips">
+              <span class="metric-chip">Energy: <strong>{{ c.means.energy }}</strong></span>
+              <span class="metric-chip">Dance: <strong>{{ c.means.danceability }}</strong></span>
+              <span class="metric-chip">Acoustic: <strong>{{ c.means.acousticness }}</strong></span>
+              <span class="metric-chip">Instrum: <strong>{{ c.means.instrumentalness }}</strong></span>
+              <span class="metric-chip">Valence: <strong>{{ c.means.valence }}</strong></span>
+              <span class="metric-chip">Tempo: <strong>{{ c.means.tempo }} BPM</strong></span>
+            </div>
+
+            <div class="strategy-box" style="border-left-color: {{ c.color }};">
+              <strong style="color:#fff;"><i class="fa-solid fa-chess-knight"></i> Rekomendasi Bisnis &amp; Produk:</strong><br/>
+              {{ c.strategy }}
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+
+      <!-- TAB 4: LIVE EUCLIDEAN CENTROID SIMULATOR -->
+      <div id="tab-simulator" class="tab-panel">
+        <div class="glass-card">
+          <div class="card-header" style="flex-wrap:wrap; gap:0.75rem;">
+            <div class="card-title"><i class="fa-solid fa-sliders" style="color:#8b5cf6;"></i> Simulator Segmentasi Lagu Baru (Real-Time Euclidean Distance)</div>
+            <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+              <button class="btn-ghost" data-preset="club"><i class="fa-solid fa-bolt"></i> Preset Club EDM</button>
+              <button class="btn-ghost" data-preset="focus"><i class="fa-solid fa-brain"></i> Preset Deep Focus</button>
+              <button class="btn-ghost" data-preset="ballad"><i class="fa-solid fa-guitar"></i> Preset Acoustic Ballad</button>
+              <button class="btn-ghost" data-preset="pop"><i class="fa-solid fa-sun"></i> Preset Groovy Pop</button>
+            </div>
+          </div>
+
+          <div class="slider-grid" style="margin-bottom:1.25rem;">
+            <div class="slider-item">
+              <div class="slider-top"><span>Danceability</span><span class="slider-val" id="val_danceability">0.78</span></div>
+              <input type="range" id="in_danceability" min="0.05" max="0.99" step="0.01" value="0.78" oninput="updateSliderDisplay('danceability')" />
+            </div>
+            <div class="slider-item">
+              <div class="slider-top"><span>Energy</span><span class="slider-val" id="val_energy">0.85</span></div>
+              <input type="range" id="in_energy" min="0.02" max="0.99" step="0.01" value="0.85" oninput="updateSliderDisplay('energy')" />
+            </div>
+            <div class="slider-item">
+              <div class="slider-top"><span>Loudness (dB)</span><span class="slider-val" id="val_loudness">-4.8</span></div>
+              <input type="range" id="in_loudness" min="-30" max="-1" step="0.2" value="-4.8" oninput="updateSliderDisplay('loudness')" />
+            </div>
+            <div class="slider-item">
+              <div class="slider-top"><span>Speechiness</span><span class="slider-val" id="val_speechiness">0.09</span></div>
+              <input type="range" id="in_speechiness" min="0.02" max="0.60" step="0.01" value="0.09" oninput="updateSliderDisplay('speechiness')" />
+            </div>
+            <div class="slider-item">
+              <div class="slider-top"><span>Acousticness</span><span class="slider-val" id="val_acousticness">0.08</span></div>
+              <input type="range" id="in_acousticness" min="0.01" max="0.99" step="0.01" value="0.08" oninput="updateSliderDisplay('acousticness')" />
+            </div>
+            <div class="slider-item">
+              <div class="slider-top"><span>Instrumentalness</span><span class="slider-val" id="val_instrumentalness">0.12</span></div>
+              <input type="range" id="in_instrumentalness" min="0.00" max="0.98" step="0.01" value="0.12" oninput="updateSliderDisplay('instrumentalness')" />
+            </div>
+            <div class="slider-item">
+              <div class="slider-top"><span>Liveness</span><span class="slider-val" id="val_liveness">0.22</span></div>
+              <input type="range" id="in_liveness" min="0.03" max="0.85" step="0.01" value="0.22" oninput="updateSliderDisplay('liveness')" />
+            </div>
+            <div class="slider-item">
+              <div class="slider-top"><span>Valence (Mood)</span><span class="slider-val" id="val_valence">0.64</span></div>
+              <input type="range" id="in_valence" min="0.03" max="0.99" step="0.01" value="0.64" oninput="updateSliderDisplay('valence')" />
+            </div>
+            <div class="slider-item">
+              <div class="slider-top"><span>Tempo (BPM)</span><span class="slider-val" id="val_tempo">128</span></div>
+              <input type="range" id="in_tempo" min="60" max="185" step="1" value="128" oninput="updateSliderDisplay('tempo')" />
+            </div>
+          </div>
+
+          <button class="btn-primary" onclick="runLivePrediction()">
+            <i class="fa-solid fa-wand-magic-sparkles"></i> Hitung Jarak Centroid &amp; Tentukan Cluster
+          </button>
+        </div>
+
+        <div id="simResultCard" class="glass-card" style="border-left: 4px solid #8b5cf6;">
+          <div class="grid-2">
+            <div>
+              <div id="resClusterBadge" style="font-size:0.76rem; font-weight:800; letter-spacing:0.08em; margin-bottom:0.35rem;">CLUSTER</div>
+              <h2 id="resClusterName" style="font-size:1.55rem; font-weight:800; margin-bottom:0.5rem;">Memuat...</h2>
+              <p id="resClusterDesc" style="font-size:0.86rem; color:#94a3b8; line-height:1.55; margin-bottom:1rem;"></p>
+              <div class="strategy-box">
+                <strong>Rekomendasi Penempatan Playlist:</strong><br/>
+                <span id="resClusterStrategy"></span>
+              </div>
+            </div>
+            <div>
+              <div style="font-size:0.85rem; font-weight:700; margin-bottom:0.75rem; color:#e2e8f0;">
+                <i class="fa-solid fa-ruler-combined" style="color:#38bdf8;"></i> Jarak Euclidean ke Setiap Centroid (Z-Score Space)
+              </div>
+              <div id="resDistances"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 5: DATASET EXPLORER -->
+      <div id="tab-dataset" class="tab-panel">
+        <div class="glass-card">
+          <div class="card-header">
+            <div class="card-title"><i class="fa-solid fa-compact-disc" style="color:#10b981;"></i> Sampel Trek Representatif per Cluster</div>
+            <span class="pill-tag" style="font-size:0.72rem;">Seed Deterministik: {{ artifacts.seed }}</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Track ID</th>
+                  <th>Judul Lagu</th>
+                  <th>Artis</th>
+                  <th>Genre</th>
+                  <th>Cluster</th>
+                  <th>Dance</th>
+                  <th>Energy</th>
+                  <th>Acoustic</th>
+                  <th>Instrum</th>
+                  <th>Valence</th>
+                  <th>Tempo</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for cid, c in artifacts.clusters.items() %}
+                  {% for t in c.sample_tracks[:3] %}
+                  <tr>
+                    <td style="font-family:monospace; color:#94a3b8;">{{ t.track_id }}</td>
+                    <td><strong>{{ t.track_name }}</strong></td>
+                    <td>{{ t.artists }}</td>
+                    <td>{{ t.track_genre }}</td>
+                    <td><span style="color:{{ c.color }}; font-weight:700;">C{{ c.id }}: {{ c.name }}</span></td>
+                    <td>{{ t.danceability }}</td>
+                    <td>{{ t.energy }}</td>
+                    <td>{{ t.acousticness }}</td>
+                    <td>{{ t.instrumentalness }}</td>
+                    <td>{{ t.valence }}</td>
+                    <td>{{ t.tempo }}</td>
+                  </tr>
+                  {% endfor %}
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- RIGHT SIDEBAR NAVIGATION -->
+    <aside class="right-sidebar">
+      <div>
+        <div class="brand-box">
+          <div class="brand-orb"><i class="fa-solid fa-headphones-simple"></i></div>
+          <div>
+            <div class="brand-title">SONICDNA AI</div>
+            <div class="brand-sub">K-Means Audio Clustering</div>
+          </div>
+        </div>
+
+        <nav class="nav-menu">
+          <button class="nav-item active" data-tab="overview">
+            <i class="fa-solid fa-chart-pie"></i>
+            <span>PCA &amp; Elbow Analytics</span>
+          </button>
+          <button class="nav-item" data-tab="profiling">
+            <i class="fa-solid fa-wave-square"></i>
+            <span>Cluster Profiling &amp; Snake</span>
+          </button>
+          <button class="nav-item" data-tab="strategy">
+            <i class="fa-solid fa-lightbulb"></i>
+            <span>Business Insights</span>
+          </button>
+          <button class="nav-item" data-tab="simulator">
+            <i class="fa-solid fa-sliders"></i>
+            <span>Live Centroid Simulator</span>
+          </button>
+          <button class="nav-item" data-tab="dataset">
+            <i class="fa-solid fa-table-list"></i>
+            <span>Dataset Explorer</span>
+          </button>
+        </nav>
+      </div>
+
+      <div class="student-card">
+        <div class="student-badge"><i class="fa-solid fa-circle-check"></i> READY FOR VERCEL</div>
+        <div style="font-weight:700; color:#f8fafc; font-size:0.84rem;">Sigit Miraj Permana</div>
+        <div style="color:#94a3b8; margin-top:0.15rem;">NIM: <strong>301240037</strong> • TI-5B</div>
+        <div style="color:#64748b; margin-top:0.15rem;">FTI Universitas Bale Bandung</div>
+        <div style="color:#64748b; margin-top:0.35rem; font-size:0.7rem; border-top:1px solid rgba(148,163,184,0.12); padding-top:0.35rem;">
+          Dosen: Mohammad Bayu Anggara, S.Kom., M.Kom.
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <script src="/static/js/app.js"></script>
+</body>
+</html>
